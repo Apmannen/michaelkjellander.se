@@ -1,4 +1,4 @@
-import { ArticlePayload } from '@/lib/db/payload.types';
+import { ArticlePayload, DynamicFieldPayload } from '@/lib/db/payload.types';
 import Image from 'next/image';
 import { Divider } from '../standard/Divider';
 import { Quote } from '../richText/Quote';
@@ -49,9 +49,12 @@ export const Article = ({
     pros,
     cons,
   } = article;
-  const devYears = fields?.find((f) => f.field.key === 'dev_years')?.text;
-  const devTool = fields?.find((f) => f.field.key === 'dev_tool')?.text;
-  const playAlso = fields?.find((f) => f.field.key === 'play_also');
+  const findField = (key: DynamicFieldPayload['field']['key']) =>
+    fields?.find((f) => f.field.key === key);
+  const devYears = findField('dev_years')?.text;
+  const devTool = findField('dev_tool')?.text;
+  const playAlso = findField('play_also');
+  const playRather = findField('play_rather');
   const platforms = tags.filter((t) => t.type === 'game_platform') || [];
 
   const mainTag = tags[0];
@@ -199,7 +202,13 @@ export const Article = ({
                         type: 'play_also',
                         href: paths.field(playAlso),
                       }
-                    : undefined
+                    : playRather
+                      ? {
+                          game: playRather.text,
+                          type: 'play_rather',
+                          href: paths.field(playRather),
+                        }
+                      : undefined
                 }
               />
             </div>

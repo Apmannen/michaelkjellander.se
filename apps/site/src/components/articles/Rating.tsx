@@ -126,7 +126,7 @@ export const Rating = ({
               />
               <span className='flex-1'>
                 <span className='text-accent-800 pr-[2px] font-semibold'>
-                  Spela även:{' '}
+                  {playAlsoRather.type === 'play_rather' ? 'Spela hellre: ' : 'Spela även: '}
                 </span>
                 <span
                   className={`${playAlsoRather.href ? 'group-hover:underline' : ''}`}
