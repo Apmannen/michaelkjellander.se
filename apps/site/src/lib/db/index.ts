@@ -64,7 +64,7 @@ const articles = async ({
   return (res.data as ArticlePayload[]) || [];
 };
 
-const sentenceGuesserLevels = async ({ level }: { level: number }) => {
+const sentenceGuesserLevel = async ({ level }: { level: number }) => {
   'use cache';
   cacheTag('games');
   cacheLife('hours');
@@ -94,5 +94,5 @@ const sentenceGuesserLevels = async ({ level }: { level: number }) => {
 
 export const db = {
   articles,
-  sentenceGuesserLevels,
+  sentenceGuesserLevel,
 };

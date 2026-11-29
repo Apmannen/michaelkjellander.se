@@ -31,7 +31,7 @@ const SuspensePage = async ({ params }: Props) => {
     return notFound();
   }
 
-  const level = await db.sentenceGuesserLevels({ level: levelNumber });
+  const level = await db.sentenceGuesserLevel({ level: levelNumber });
   if (!level) {
     return notFound();
   }
