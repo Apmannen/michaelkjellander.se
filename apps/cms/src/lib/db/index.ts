@@ -175,7 +175,9 @@ const listArticles = async (siteId: string): Promise<Article[]> => {
     .from('articles')
     .select(ARTICLE_COLUMNS)
     .eq('site_id', siteId)
-    .order('updated_at', {ascending: false})
+    // Same order as on the site: the latest of revised_at and published_at,
+    // see db/018_article_revised_at.sql.
+    .order('sort_date', {ascending: false})
     .overrideTypes<ArticleRow[], {merge: false}>();
 
   if (error) {
