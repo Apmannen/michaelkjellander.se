@@ -1,5 +1,7 @@
 import { SentenceGuesserGame } from '@/components/games/sentenceGuesser/SentenceGuesserGame';
 import { db } from '@/lib/db';
+import { metaUtils } from '@/lib/metaUtils';
+import { paths } from '@/lib/paths';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 
@@ -8,9 +10,30 @@ type Props = {
 };
 const maxLevel = 50; //TODO: get from DB
 
+const parseLevel = (levelStr: string) => {
+  const levelNumber = Number(levelStr);
+  if (!levelNumber || isNaN(levelNumber)) {
+    return undefined;
+  }
+  return levelNumber;
+};
+
+export async function generateMetadata({ params }: Props) {
+  const currentLevel = parseLevel((await params).level);
+  if (!currentLevel) {
+    return metaUtils.createNotFoundMetadata();
+  }
+  const metadata = metaUtils.createMetadata({
+    path: paths.gameSentenceGuesser(currentLevel),
+    titleParts: ['Gissa Meningen', `Nivå ${currentLevel}`],
+    description: 'Kul ordspel där du ska lösa ledtrådar och gissa meningen',
+  });
+  return metadata;
+}
+
 export default async function Page({ params }: Props) {
   return (
-    <div className='min-h-dvh flex justify-center bg-default-main'>
+    <div className='bg-default-main flex min-h-dvh justify-center'>
       <main className='min-h-dvh w-full'>
         <div className='mx-auto max-w-[640px] px-4 sm:px-8'>
           <Suspense
@@ -26,8 +49,8 @@ export default async function Page({ params }: Props) {
 
 const SuspensePage = async ({ params }: Props) => {
   const { level: levelStr } = await params;
-  const levelNumber = Number(levelStr);
-  if (!levelNumber || isNaN(levelNumber)) {
+  const levelNumber = parseLevel(levelStr);
+  if (!levelNumber) {
     return notFound();
   }
 
