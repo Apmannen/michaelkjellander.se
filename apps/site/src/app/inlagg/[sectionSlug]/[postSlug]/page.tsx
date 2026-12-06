@@ -6,10 +6,8 @@ import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
 import { ArticleSkeleton } from '@/components/skeletons/ArticleSkeleton';
 import { Suspense } from 'react';
-import { Metadata } from 'next';
 import { paths } from '@/lib/paths';
 import { metaUtils } from '@/lib/metaUtils';
-import { storage } from '@/lib/db/storage';
 
 type Params = { sectionSlug: string; postSlug: string };
 type Props = {
@@ -39,6 +37,9 @@ export async function generateMetadata({ params }: Props) {
     titleParts: [
       article.title,
       article.tags.at(0)?.singular_name || article.tags.at(0)?.name,
+      article.rating
+        ? article.tags.find((t) => t.type === 'game_platform')?.name
+        : undefined,
     ],
     description,
     imagePath: article.cover_image?.path,
