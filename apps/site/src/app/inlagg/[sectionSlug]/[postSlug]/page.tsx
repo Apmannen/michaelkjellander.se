@@ -8,6 +8,7 @@ import { ArticleSkeleton } from '@/components/skeletons/ArticleSkeleton';
 import { Suspense } from 'react';
 import { Metadata } from 'next';
 import { paths } from '@/lib/paths';
+import { metaUtils } from '@/lib/metaUtils';
 
 type Params = { sectionSlug: string; postSlug: string };
 type Props = {
@@ -29,11 +30,7 @@ export async function generateMetadata({ params }: Props) {
   const awaitedParams = await params;
   const article = (await getData(awaitedParams))?.article;
   if (!article) {
-    return {
-      title: 'Sidan hittades inte - michaelkjellander.se',
-      description: 'Sidan du försökte nå finns inte på michaelkjellander.se',
-      alternates: { canonical: `${process.env.NEXT_PUBLIC_SITE_URL}/error` },
-    };
+    return metaUtils.createNotFoundMetadata();
   }
 
   const metaImageUrl = '';
