@@ -33,46 +33,26 @@ export async function generateMetadata({ params }: Props) {
   if (!article) {
     return metaUtils.createNotFoundMetadata();
   }
-
-  const metaImageUrl = article.cover_image
-    ? storage.getPublicUrl(article.cover_image.path)
-    : undefined;
-
-  const title = metaUtils.createPageTitle([
-    article.title,
-    article.tags.at(0)?.singular_name || article.tags.at(0)?.name,
-  ]);
   const description = article.intro || article.body.at(0)?.text;
-
-  const metadata: Metadata = {
-    title,
+  const metadata = metaUtils.createMetadata({
+    path: paths.article(article),
+    titleParts: [
+      article.title,
+      article.tags.at(0)?.singular_name || article.tags.at(0)?.name,
+    ],
     description,
-    alternates: {
-      canonical: paths.article(article),
-    },
-    openGraph: {
-      type: 'article',
-      url: paths.article(article),
-      title: article.title,
-      description,
-      siteName: 'Michael Kjellander',
-      locale: 'sv_SE',
-      publishedTime: article.published_at ?? undefined,
-      modifiedTime: article.revised_at ?? undefined,
-      authors: ['Michael Kjellander'],
-      section: article.tags.at(0)?.name,
-      tags: article.tags.map((tag) => tag.name),
-      images: metaImageUrl
-        ? [{ url: metaImageUrl, alt: article.title }]
-        : undefined,
-    },
-    twitter: {
-      card: metaImageUrl ? 'summary_large_image' : 'summary',
-      title: article.title,
-      description,
-      images: metaImageUrl ? [metaImageUrl] : undefined,
-    },
+    imagePath: article.cover_image?.path,
+  });
+  metadata.openGraph = {
+    ...metadata.openGraph,
+    type: 'article',
+    publishedTime: article.published_at ?? undefined,
+    modifiedTime: article.revised_at ?? undefined,
+    authors: ['Michael Kjellander'],
+    section: article.tags.at(0)?.name,
+    tags: article.tags.map((tag) => tag.name),
   };
+  //console.log('***MET', metadata);
   return metadata;
 }
 
