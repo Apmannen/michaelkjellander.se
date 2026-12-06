@@ -1,7 +1,11 @@
 import 'server-only';
 
 import { cacheLife, cacheTag } from 'next/cache';
-import { ArticlePayload, SentenceGuesserLevelPayload } from './payload.types';
+import {
+  ArticlePayload,
+  SentenceGuesserLevelPayload,
+  TagPayload,
+} from './payload.types';
 import { supabase } from './supabase';
 
 const articles = async ({
@@ -64,6 +68,24 @@ const articles = async ({
   return (res.data as ArticlePayload[]) || [];
 };
 
+const tags = async ({ slug }: { slug?: string }): Promise<TagPayload[]> => {
+  'use cache';
+  cacheTag('tags');
+  cacheLife('hours');
+
+  const query = supabase.from('tags').select(`id, slug`);
+
+  if (slug) {
+    query.eq('slug', slug);
+  }
+
+  const res = await query;
+
+  //console.log('**D', JSON.stringify(res.data, null, 2));
+
+  return (res.data as TagPayload[]) || [];
+};
+
 const sentenceGuesserLevel = async ({ level }: { level: number }) => {
   'use cache';
   cacheTag('games');
@@ -95,4 +117,5 @@ const sentenceGuesserLevel = async ({ level }: { level: number }) => {
 export const db = {
   articles,
   sentenceGuesserLevel,
+  tags,
 };

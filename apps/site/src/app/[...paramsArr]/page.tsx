@@ -17,10 +17,15 @@ export default async function CatchRestPage({
   if (!slug) {
     return notFound();
   }
+
   const article = (await db.articles({ slug })).at(0);
-  if (!article) {
-    return notFound();
+  if (article) {
+    return permanentRedirect(paths.article(article));
+  }
+  const tag = (await db.tags({ slug })).at(0);
+  if (tag) {
+    return permanentRedirect(paths.tag(tag));
   }
 
-  return permanentRedirect(paths.article(article));
+  return notFound();
 }
