@@ -33,12 +33,14 @@ export async function generateMetadata({ params }: Props) {
     return metaUtils.createNotFoundMetadata();
   }
 
-  const metaImageUrl = '';
   const metadata: Metadata = {
-    title: metaUtils.createPageTitle([article.title, article.tags.at(0)?.singular_name || article.tags.at(0)?.name]),
+    title: metaUtils.createPageTitle([
+      article.title,
+      article.tags.at(0)?.singular_name || article.tags.at(0)?.name,
+    ]),
     description: article.body.at(0)?.text,
     alternates: {
-      canonical: `${process.env.NEXT_PUBLIC_SITE_URL}${paths.article(article)}`,
+      canonical: paths.article(article),
     },
   };
   return metadata;

@@ -2,11 +2,6 @@ import type { Metadata } from 'next';
 import { Source_Serif_4, Nunito } from 'next/font/google';
 import './globals.css';
 
-export const metadata: Metadata = {
-  title: 'Michael Kjellander',
-  description: 'Min personliga hemsida',
-};
-
 const sourceSerif = Source_Serif_4({
   subsets: ['latin'],
   style: ['normal', 'italic'],
@@ -18,11 +13,19 @@ const nunito = Nunito({
   variable: '--font-nunito-single',
 });
 
+export const metadata: Metadata = {
+  title: 'Michael Kjellander',
+  description: 'Min hemsida där jag postar inlägg om lite allt möjligt',
+  metadataBase: process.env.NEXT_PUBLIC_SITE_URL
+    ? new URL(process.env.NEXT_PUBLIC_SITE_URL)
+    : undefined,
+};
+
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html
       lang='sv'
-      className={`${sourceSerif.variable} ${nunito.variable} h-full antialiased `}
+      className={`${sourceSerif.variable} ${nunito.variable} h-full antialiased`}
     >
       {/* TODO: remove */}
       <head>
@@ -37,7 +40,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
           rel='stylesheet'
         ></link>
       </head>
-      <body className={`min-h-full font-source-serif`}>{children}</body>
+      <body className={`font-source-serif min-h-full`}>{children}</body>
     </html>
   );
 }
