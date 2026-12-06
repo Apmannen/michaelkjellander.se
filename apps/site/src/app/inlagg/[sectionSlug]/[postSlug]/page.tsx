@@ -9,6 +9,7 @@ import { Suspense } from 'react';
 import { Metadata } from 'next';
 import { paths } from '@/lib/paths';
 import { metaUtils } from '@/lib/metaUtils';
+import { storage } from '@/lib/db/storage';
 
 type Params = { sectionSlug: string; postSlug: string };
 type Props = {
@@ -33,6 +34,10 @@ export async function generateMetadata({ params }: Props) {
     return metaUtils.createNotFoundMetadata();
   }
 
+  const metaImageUrl = article.cover_image
+    ? storage.getPublicUrl(article.cover_image.path)
+    : undefined;
+
   const metadata: Metadata = {
     title: metaUtils.createPageTitle([
       article.title,
@@ -41,6 +46,13 @@ export async function generateMetadata({ params }: Props) {
     description: article.body.at(0)?.text,
     alternates: {
       canonical: paths.article(article),
+    },
+    openGraph: {
+      type: 'article',
+      url: paths.article(article),
+      images: metaImageUrl
+        ? [{ url: metaImageUrl, alt: article.title }]
+        : undefined,
     },
   };
   return metadata;
