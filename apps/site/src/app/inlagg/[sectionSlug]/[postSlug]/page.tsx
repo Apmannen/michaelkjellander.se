@@ -35,7 +35,7 @@ export async function generateMetadata({ params }: Props) {
 
   const metaImageUrl = '';
   const metadata: Metadata = {
-    title: `${article.title} - ${article.tags.at(0)?.singular_name || article.tags.at(0)?.name} - michaelkjellander.se`,
+    title: metaUtils.createPageTitle([article.title, article.tags.at(0)?.singular_name || article.tags.at(0)?.name]),
     description: article.body.at(0)?.text,
     alternates: {
       canonical: `${process.env.NEXT_PUBLIC_SITE_URL}${paths.article(article)}`,

@@ -8,6 +8,13 @@ const createNotFoundMetadata = (): Metadata => {
   };
 };
 
+const createPageTitle = (parts: (string | undefined)[]) => {
+  return [...parts, 'Michael Kjellander']
+    .filter((part) => part && part != null)
+    .join(' - ');
+};
+
 export const metaUtils = {
   createNotFoundMetadata,
+  createPageTitle,
 };
