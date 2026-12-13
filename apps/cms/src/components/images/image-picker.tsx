@@ -1,7 +1,7 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useRef, useState, useTransition } from 'react';
+import { type DragEvent, useRef, useState, useTransition } from 'react';
 
 import {
   IMAGE_ACCEPT,
@@ -45,18 +45,26 @@ export function ImagePreview({
   );
 }
 
+// Only drags that carry files from the file system, not dragged text or
+// elements on the page.
+const hasFiles = (event: DragEvent) =>
+  event.dataTransfer.types.includes('Files');
+
 // Uploads the chosen file right away, to the site in the URL. id goes on the
-// button, so a <label> can point at it.
+// button, so a <label> can point at it. With droppable, a file can also be
+// dragged onto the picker from the file explorer.
 export function ImagePicker({
   id,
   value,
   onChange,
   onRemove,
+  droppable = false,
 }: {
   id?: string;
   value?: UploadedImage;
   onChange: (image: UploadedImage) => void;
   onRemove?: () => void;
+  droppable?: boolean;
 }) {
   // Read from the URL rather than passed down, since the body editor's image
   // blocks have one too.
@@ -64,6 +72,10 @@ export function ImagePicker({
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | undefined>(undefined);
   const [isUploading, startUploading] = useTransition();
+  // dragenter and dragleave also fire when moving over child elements, so
+  // they're counted rather than toggled.
+  const dragDepth = useRef(0);
+  const [isDragOver, setIsDragOver] = useState(false);
 
   const upload = (file: File) => {
     setError(undefined);
@@ -95,8 +107,75 @@ export function ImagePicker({
     });
   };
 
+  const dropHandlers = droppable
+    ? {
+        onDragEnter: (event: DragEvent) => {
+          if (!hasFiles(event)) {
+            return;
+          }
+          event.preventDefault();
+          dragDepth.current += 1;
+          setIsDragOver(true);
+        },
+        onDragOver: (event: DragEvent) => {
+          if (!hasFiles(event)) {
+            return;
+          }
+          // Required for the element to accept the drop.
+          event.preventDefault();
+          event.dataTransfer.dropEffect = isUploading ? 'none' : 'copy';
+        },
+        onDragLeave: (event: DragEvent) => {
+          if (!hasFiles(event)) {
+            return;
+          }
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (dragDepth.current === 0) {
+            setIsDragOver(false);
+          }
+        },
+        onDrop: (event: DragEvent) => {
+          if (!hasFiles(event)) {
+            return;
+          }
+          // Keeps the browser from opening the file instead.
+          event.preventDefault();
+          dragDepth.current = 0;
+          setIsDragOver(false);
+          if (isUploading) {
+            return;
+          }
+          const files = Array.from(event.dataTransfer.files);
+          if (files.length > 1) {
+            setError('Släpp en bild i taget.');
+            return;
+          }
+          const file = files[0];
+          if (!file) {
+            return;
+          }
+          if (!IMAGE_ACCEPT.split(',').includes(file.type)) {
+            setError('Bilden måste vara JPEG, PNG, WebP eller GIF.');
+            return;
+          }
+          upload(file);
+        },
+      }
+    : {};
+
   return (
-    <div className='flex flex-col gap-2'>
+    <div
+      {...dropHandlers}
+      className={
+        droppable
+          ? `flex flex-col gap-2 rounded-md border-2 border-dashed p-3 transition-colors ${
+              isDragOver
+                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40'
+                : 'border-zinc-300 dark:border-zinc-700'
+            }`
+          : 'flex flex-col gap-2'
+      }
+    >
       {value && (
         <ImagePreview
           image={value}
@@ -124,6 +203,8 @@ export function ImagePicker({
           </button>
         )}
         <span className='text-xs text-zinc-500'>
+          {droppable &&
+            (isDragOver ? 'Släpp för att ladda upp. ' : 'Eller dra hit en bild. ')}
           JPEG, PNG, WebP eller GIF, högst 1 MB.
         </span>
       </div>

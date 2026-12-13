@@ -237,6 +237,7 @@ export function ArticleEditor({
               value={draft.cover_image}
               onChange={setCoverImage}
               onRemove={() => update({ cover_image: undefined })}
+              droppable
             />
             {draft.cover_image && (
               <input
