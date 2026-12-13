@@ -15,10 +15,7 @@ import type { Tag } from '@/lib/tags';
 
 import { BodyEditor } from '../body/BodyEditor';
 import { ConfirmDeleteDialog } from '../editor/ConfirmDeleteDialog';
-import {
-  EditorFooter,
-  useUnsavedChangesWarning,
-} from '../editor/EditorFooter';
+import { EditorFooter, useUnsavedChangesWarning } from '../editor/EditorFooter';
 import { Field, inputClass } from '../editor/Field';
 import { SlugField } from '../editor/SlugField';
 import { FieldValuesField } from '../fields/FieldValuesField';
@@ -283,11 +280,7 @@ export function ArticleEditor({
             htmlFor='rating'
             description={`Valfritt, från ${RATING_MIN} till ${RATING_MAX}, t.ex. för en recension. Plus och minus visas i samma ruta och kan anges även utan betyg.`}
           >
-            <RatingFields
-              id='rating'
-              value={draft}
-              onChange={update}
-            />
+            <RatingFields id='rating' value={draft} onChange={update} />
           </Field>
 
           <Field
@@ -309,7 +302,7 @@ export function ArticleEditor({
           <Field
             label='Brödtext'
             htmlFor='body'
-            description='Enter ger nytt stycke, Shift+Enter ger radbrytning. Markera text och tryck Ctrl+B för fet, Ctrl+U för understruken eller Ctrl+K för länk.'
+            description='Enter ger nytt stycke, Shift+Enter ger radbrytning. Markera text och tryck Ctrl+B för fet, Ctrl+U för understruken eller Ctrl+K för länk. Markera hela block genom att dra över dem, med Shift+klick, Shift+pil förbi textens början eller slut eller Esc, och kopiera, klipp ut eller klistra in dem med Ctrl+C, Ctrl+X och Ctrl+V.'
           >
             <BodyEditor
               id='body'
@@ -389,7 +382,7 @@ export function ArticleEditor({
                 }
                 className='peer sr-only'
               />
-              <span className='relative h-6 w-11 rounded-full bg-zinc-300 transition-colors after:absolute after:top-0.5 after:left-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-emerald-600 peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 dark:bg-zinc-700' />
+              <span className='relative h-6 w-11 rounded-full bg-zinc-300 transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:bg-emerald-600 peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 dark:bg-zinc-700' />
               <span className='text-sm text-zinc-600 dark:text-zinc-400'>
                 {draft.published ? 'Ja' : 'Nej'}
               </span>

@@ -4,6 +4,7 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type SyntheticEvent,
   useEffect,
   useLayoutEffect,
@@ -51,6 +52,7 @@ import type { UploadedImage } from '@/lib/images';
 import { hasRatingContent, RATING_MAX, type Rating } from '@/lib/rating';
 
 import { Icon, IconPicker } from '../icons/icon-picker';
+import { readBlocks, toPlainText, writeBlocks } from './clipboard';
 import { ImagePicker, ImagePreview } from '../images/image-picker';
 import { RatingFields } from '../rating/RatingFields';
 
@@ -58,6 +60,9 @@ import { RatingFields } from '../rating/RatingFields';
 type Caret = { id: string; offset: number; end?: number };
 
 type TextSelection = { id: string; start: number; end: number };
+
+// Whole blocks selected from anchor to focus, in either direction.
+type BlockSelection = { anchor: string; focus: string };
 
 // href is empty while adding a new link.
 type LinkRange = { start: number; end: number; href: string; text: string };
@@ -201,6 +206,46 @@ export function BodyEditor({
     undefined,
   );
   const [isPickingIcon, setIsPickingIcon] = useState(false);
+  const [blockSelection, setBlockSelection] = useState<
+    BlockSelection | undefined
+  >(undefined);
+  // Holds the focus while blocks are selected, with their text selected, so
+  // that copy, cut and paste fire in every browser.
+  const blockClipboard = useRef<HTMLTextAreaElement>(null);
+  // Ends an ongoing drag that selects blocks.
+  const stopDragging = useRef<(() => void) | undefined>(undefined);
+
+  // The selected blocks' indexes, from <= to. Undefined if no blocks are
+  // selected, or if they are gone.
+  const blockRange = (() => {
+    if (!blockSelection) {
+      return undefined;
+    }
+    const anchor = value.findIndex(
+      (block) => block.id === blockSelection.anchor,
+    );
+    const focus = value.findIndex((block) => block.id === blockSelection.focus);
+    if (anchor < 0 || focus < 0) {
+      return undefined;
+    }
+    return { from: Math.min(anchor, focus), to: Math.max(anchor, focus) };
+  })();
+
+  const selectedBlocks = blockRange
+    ? value.slice(blockRange.from, blockRange.to + 1)
+    : [];
+
+  useLayoutEffect(() => {
+    const input = blockClipboard.current;
+    if (!blockSelection || !input) {
+      return;
+    }
+    window.getSelection()?.removeAllRanges();
+    input.focus({ preventScroll: true });
+    input.select();
+  }, [blockSelection]);
+
+  useEffect(() => () => stopDragging.current?.(), []);
 
   useLayoutEffect(() => {
     inputs.current.forEach(autosize);
@@ -391,6 +436,61 @@ export function BodyEditor({
   ) => {
     const { selectionStart: start, selectionEnd: end } = event.currentTarget;
     const isCollapsed = start === end;
+    const direction = event.currentTarget.selectionDirection;
+
+    // Escape selects the whole block, and Shift+arrow past the start or end
+    // of the text extends the selection to whole blocks.
+    if (
+      event.key === 'Escape' &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      selectBlocks(block.id, block.id);
+      return;
+    }
+
+    if (
+      event.key === 'ArrowUp' &&
+      event.shiftKey &&
+      start === 0 &&
+      (isCollapsed || direction === 'backward') &&
+      index > 0
+    ) {
+      event.preventDefault();
+      selectBlocks(block.id, value[index - 1].id);
+      return;
+    }
+
+    if (
+      event.key === 'ArrowDown' &&
+      event.shiftKey &&
+      end === block.text.length &&
+      (isCollapsed || direction !== 'backward') &&
+      index < value.length - 1
+    ) {
+      event.preventDefault();
+      selectBlocks(block.id, value[index + 1].id);
+      return;
+    }
+
+    // Ctrl+A when all of the block's text is already selected selects all
+    // blocks.
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === 'a' &&
+      start === 0 &&
+      end === block.text.length &&
+      value.length > 1
+    ) {
+      event.preventDefault();
+      selectAllBlocks();
+      return;
+    }
 
     if (
       (event.ctrlKey || event.metaKey) &&
@@ -603,12 +703,24 @@ export function BodyEditor({
     }
   };
 
-  // Blank lines in pasted text become separate paragraphs.
+  // Blocks copied from a body editor are pasted as blocks. Otherwise, blank
+  // lines in text pasted into a paragraph separate paragraphs.
   const onPaste = (
     event: ClipboardEvent<HTMLTextAreaElement>,
     index: number,
-    block: ParagraphBlock,
+    block: TextBlock,
   ) => {
+    const blocks = readBlocks(event.clipboardData, features);
+    if (blocks) {
+      event.preventDefault();
+      const { selectionStart: start, selectionEnd: end } = event.currentTarget;
+      pasteBlocks(index, block, start, end, blocks);
+      return;
+    }
+    if (block.type === 'heading') {
+      return;
+    }
+
     const pasted = event.clipboardData.getData('text/plain');
     const parts = pasted.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n+/);
     if (parts.length < 2) {
@@ -780,6 +892,252 @@ export function BodyEditor({
     commit(splice(index, 1));
   };
 
+  const selectBlocks = (anchor: string, focus: string) => {
+    setBlockSelection((current) =>
+      current?.anchor === anchor && current.focus === focus
+        ? current
+        : { anchor, focus },
+    );
+  };
+
+  const selectAllBlocks = () => {
+    const first = value[0];
+    const last = value.at(-1);
+    if (first && last) {
+      selectBlocks(first.id, last.id);
+    }
+  };
+
+  // The text block at index, or else the nearest one in the given direction,
+  // or else in the other. The body always ends with a paragraph, so there is
+  // one.
+  const nearestTextBlock = (index: number, step: 1 | -1) => {
+    const block = value[index];
+    if (isTextBlock(block)) {
+      return block;
+    }
+    return (
+      findTextBlock(index, step) ?? findTextBlock(index, step === 1 ? -1 : 1)
+    );
+  };
+
+  // Leaves the block selection with the caret at the start of the selection
+  // (step -1) or at its end (step 1).
+  const exitBlockSelection = (step: 1 | -1) => {
+    setBlockSelection(undefined);
+    if (!blockRange) {
+      return;
+    }
+    const block = nearestTextBlock(
+      step === 1 ? blockRange.to : blockRange.from,
+      step,
+    );
+    if (block) {
+      commit(value, {
+        id: block.id,
+        offset: step === 1 ? block.text.length : 0,
+      });
+    }
+  };
+
+  // Replaces the selected blocks, leaving the caret after the replacement.
+  const replaceSelectedBlocks = (replacement: Body) => {
+    setBlockSelection(undefined);
+    if (!blockRange) {
+      return;
+    }
+    const { from, to } = blockRange;
+    const blocks = [...replacement];
+    const last = blocks.at(-1);
+    const next = value[to + 1];
+    let caret: Caret;
+    if (isTextBlock(last)) {
+      caret = { id: last.id, offset: last.text.length };
+    } else if (isTextBlock(next)) {
+      caret = { id: next.id, offset: 0 };
+    } else {
+      const slot = paragraph();
+      blocks.push(slot);
+      caret = { id: slot.id, offset: 0 };
+    }
+    commit(splice(from, to - from + 1, ...blocks), caret);
+  };
+
+  // Blocks from the clipboard, or else its text, where blank lines separate
+  // paragraphs.
+  const pastedBlocks = (data: DataTransfer): Body =>
+    readBlocks(data, features) ??
+    data
+      .getData('text/plain')
+      .replace(/\r\n?/g, '\n')
+      .split(/\n[ \t]*\n+/)
+      .filter((part) => !!part.trim())
+      .map((part) => paragraph(part));
+
+  // Replaces [start, end) of a text block with pasted blocks. Pasted
+  // paragraphs at either end are joined with the text around them, like
+  // pasted text is.
+  const pasteBlocks = (
+    index: number,
+    block: TextBlock,
+    start: number,
+    end: number,
+    pasted: Body,
+  ) => {
+    const before: TextBlock =
+      block.type === 'heading'
+        ? heading(block.text.slice(0, start), block.level, block.id)
+        : paragraph(
+            block.text.slice(0, start),
+            sliceMarks(block.marks, 0, start),
+            block.id,
+          );
+    const afterText = block.text.slice(end);
+    let after: TextBlock = paragraph();
+    if (block.type === 'paragraph') {
+      after = paragraph(afterText, sliceMarks(block.marks, end));
+    } else if (afterText) {
+      after = heading(afterText, block.level);
+    }
+
+    const result: Body = [];
+    const push = (next: BodyBlock) => {
+      const previous = result.at(-1);
+      if (previous?.type === 'paragraph' && next.type === 'paragraph') {
+        result[result.length - 1] = paragraph(
+          previous.text + next.text,
+          [
+            ...(previous.marks ?? []),
+            ...shiftMarks(next.marks, previous.text.length),
+          ],
+          previous.id,
+        );
+        return;
+      }
+      // An empty text block before the pasted blocks isn't kept.
+      if (isTextBlock(previous) && !previous.text) {
+        result[result.length - 1] = next;
+        return;
+      }
+      result.push(next);
+    };
+
+    result.push(before);
+    pasted.forEach(push);
+    const last = result.at(-1);
+    const caret: Caret | undefined = isTextBlock(last)
+      ? { id: last.id, offset: last.text.length }
+      : undefined;
+    // An empty block after the pasted blocks is only kept as room to type in
+    // after a widget.
+    if (after.text || !isTextBlock(last)) {
+      push(after);
+    }
+    commit(splice(index, 1, ...result), caret ?? { id: after.id, offset: 0 });
+  };
+
+  const onBlockSelectionKeyDown = (
+    event: KeyboardEvent<HTMLTextAreaElement>,
+  ) => {
+    if (!blockRange || !blockSelection) {
+      return;
+    }
+    const isModified = event.ctrlKey || event.metaKey || event.altKey;
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      exitBlockSelection(1);
+      return;
+    }
+
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      const step = event.key === 'ArrowUp' ? -1 : 1;
+      if (!event.shiftKey) {
+        exitBlockSelection(step);
+        return;
+      }
+      const focus = value.findIndex(
+        (block) => block.id === blockSelection.focus,
+      );
+      const next = value[focus + step];
+      if (next) {
+        selectBlocks(blockSelection.anchor, next.id);
+      }
+      return;
+    }
+
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      event.preventDefault();
+      replaceSelectedBlocks([]);
+      return;
+    }
+
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'a'
+    ) {
+      event.preventDefault();
+      selectAllBlocks();
+      return;
+    }
+
+    // Typing doesn't replace the selected blocks, so nothing is lost by
+    // mistake. Copy, cut and paste are left to their own events.
+    if (event.key.length === 1 && !isModified) {
+      event.preventDefault();
+    }
+  };
+
+  // The block that an element is part of, if any.
+  const blockIdOf = (target: EventTarget | null) =>
+    target instanceof Element
+      ? (target.closest('[data-block-id]')?.getAttribute('data-block-id') ??
+        undefined)
+      : undefined;
+
+  // Shift+click selects the blocks from the one being edited to the clicked
+  // one. Dragging from one block into another selects the blocks between
+  // them.
+  const onBlocksMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    const anchor = blockIdOf(event.target);
+    if (event.button !== 0 || !anchor) {
+      return;
+    }
+
+    if (event.shiftKey) {
+      const from = blockSelection?.anchor ?? selection?.id;
+      if (from && from !== anchor) {
+        event.preventDefault();
+        selectBlocks(from, anchor);
+        return;
+      }
+    }
+
+    stopDragging.current?.();
+    let focus = anchor;
+    const onMove = (move: globalThis.MouseEvent) => {
+      const over = blockIdOf(
+        document.elementFromPoint(move.clientX, move.clientY),
+      );
+      if (!over || over === focus) {
+        return;
+      }
+      focus = over;
+      selectBlocks(anchor, over);
+    };
+    const stop = () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', stop);
+      stopDragging.current = undefined;
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', stop);
+    stopDragging.current = stop;
+  };
+
   // What the textareas of paragraphs and headings have in common.
   const textInputProps = (index: number, block: TextBlock) => ({
     id: index === 0 ? id : undefined,
@@ -799,11 +1157,83 @@ export function BodyEditor({
       setText(index, block, event.target.value, event.target.selectionEnd),
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) =>
       onKeyDown(event, index, block),
+    onPaste: (event: ClipboardEvent<HTMLTextAreaElement>) =>
+      onPaste(event, index, block),
     onSelect: (event: SyntheticEvent<HTMLTextAreaElement>) => {
       const { selectionStart, selectionEnd } = event.currentTarget;
       setSelection({ id: block.id, start: selectionStart, end: selectionEnd });
     },
   });
+
+  const renderBlock = (block: BodyBlock, index: number) => {
+    if (block.type === 'heading') {
+      return (
+        <textarea
+          {...textInputProps(index, block)}
+          placeholder={headingLabel(block.level)}
+          className={`${headingTextClasses[block.level]} mt-2 block w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-zinc-400`}
+        />
+      );
+    }
+
+    if (block.type === 'paragraph') {
+      return (
+        <div className='relative'>
+          <MarkedText text={block.text} marks={block.marks} />
+          <textarea
+            {...textInputProps(index, block)}
+            placeholder={value.length === 1 ? placeholder : undefined}
+            // The text is transparent, so selected text needs its own
+            // color. Firefox then drops the default selection
+            // background, so both are set to the system colors.
+            className={`${paragraphTextClass} caret-foreground relative block w-full resize-none overflow-hidden bg-transparent text-transparent outline-none selection:bg-[color:Highlight] selection:text-[color:HighlightText] placeholder:text-zinc-400`}
+          />
+        </div>
+      );
+    }
+
+    if (block.type === 'image') {
+      return (
+        <ImageWidget
+          block={block}
+          onEdit={() => setEditingImage(block)}
+          onRemove={() => removeBlock(index)}
+        />
+      );
+    }
+
+    if (block.type === 'list') {
+      return (
+        <ListWidget
+          block={block}
+          onEdit={() => setEditingList(block)}
+          onRemove={() => removeBlock(index)}
+        />
+      );
+    }
+
+    if (block.type === 'rating') {
+      return (
+        <RatingWidget
+          block={block}
+          onEdit={() => setEditingRating(block)}
+          onRemove={() => removeBlock(index)}
+        />
+      );
+    }
+
+    if (block.type === 'divider') {
+      return <DividerWidget onRemove={() => removeBlock(index)} />;
+    }
+
+    return (
+      <QuoteWidget
+        block={block}
+        onEdit={() => setEditingQuote(block)}
+        onRemove={() => removeBlock(index)}
+      />
+    );
+  };
 
   return (
     <div className='rounded-md border border-zinc-300 bg-white focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-900'>
@@ -978,88 +1408,57 @@ export function BodyEditor({
         </button>
       </div>
 
-      <div className='flex flex-col gap-3 px-3 py-3'>
-        {value.map((block, index) => {
-          if (block.type === 'heading') {
-            return (
-              <textarea
-                key={block.id}
-                {...textInputProps(index, block)}
-                placeholder={headingLabel(block.level)}
-                className={`${headingTextClasses[block.level]} mt-2 block w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-zinc-400`}
-              />
-            );
-          }
-
-          if (block.type === 'paragraph') {
-            return (
-              <div key={block.id} className='relative'>
-                <MarkedText text={block.text} marks={block.marks} />
-                <textarea
-                  {...textInputProps(index, block)}
-                  placeholder={value.length === 1 ? placeholder : undefined}
-                  onPaste={(event) => onPaste(event, index, block)}
-                  // The text is transparent, so selected text needs its own
-                  // color. Firefox then drops the default selection
-                  // background, so both are set to the system colors.
-                  className={`${paragraphTextClass} relative block w-full resize-none overflow-hidden bg-transparent text-transparent caret-foreground outline-none selection:bg-[color:Highlight] selection:text-[color:HighlightText] placeholder:text-zinc-400`}
-                />
-              </div>
-            );
-          }
-
-          if (block.type === 'image') {
-            return (
-              <ImageWidget
-                key={block.id}
-                block={block}
-                onEdit={() => setEditingImage(block)}
-                onRemove={() => removeBlock(index)}
-              />
-            );
-          }
-
-          if (block.type === 'list') {
-            return (
-              <ListWidget
-                key={block.id}
-                block={block}
-                onEdit={() => setEditingList(block)}
-                onRemove={() => removeBlock(index)}
-              />
-            );
-          }
-
-          if (block.type === 'rating') {
-            return (
-              <RatingWidget
-                key={block.id}
-                block={block}
-                onEdit={() => setEditingRating(block)}
-                onRemove={() => removeBlock(index)}
-              />
-            );
-          }
-
-          if (block.type === 'divider') {
-            return (
-              <DividerWidget
-                key={block.id}
-                onRemove={() => removeBlock(index)}
-              />
-            );
-          }
-
-          return (
-            <QuoteWidget
-              key={block.id}
-              block={block}
-              onEdit={() => setEditingQuote(block)}
-              onRemove={() => removeBlock(index)}
-            />
-          );
-        })}
+      <div
+        onMouseDown={onBlocksMouseDown}
+        className={`flex flex-col gap-3 px-3 py-3 ${blockRange ? 'select-none' : ''}`}
+      >
+        {value.map((block, index) => (
+          <div
+            key={block.id}
+            data-block-id={block.id}
+            className={
+              blockRange && blockRange.from <= index && index <= blockRange.to
+                ? selectedBlockClass
+                : undefined
+            }
+          >
+            {renderBlock(block, index)}
+          </div>
+        ))}
       </div>
+
+      {/* Holds the focus while blocks are selected. See blockClipboard. */}
+      <textarea
+        ref={blockClipboard}
+        tabIndex={-1}
+        aria-label='Markerade block'
+        value={blockRange ? toPlainText(selectedBlocks) || ' ' : ''}
+        onChange={() => {}}
+        onKeyDown={onBlockSelectionKeyDown}
+        onCopy={(event) => {
+          event.preventDefault();
+          writeBlocks(event.clipboardData, selectedBlocks);
+        }}
+        onCut={(event) => {
+          event.preventDefault();
+          writeBlocks(event.clipboardData, selectedBlocks);
+          replaceSelectedBlocks([]);
+        }}
+        onPaste={(event) => {
+          event.preventDefault();
+          const pasted = pastedBlocks(event.clipboardData);
+          if (pasted.length) {
+            replaceSelectedBlocks(pasted);
+          }
+        }}
+        // Switching to another window keeps the selection.
+        onBlur={() => {
+          if (document.hasFocus()) {
+            setBlockSelection(undefined);
+          }
+        }}
+        className='pointer-events-none fixed left-0 top-0 size-px resize-none opacity-0'
+      />
 
       {editingLink && (
         <LinkDialog
@@ -1134,6 +1533,9 @@ const headingTextClasses: Record<HeadingLevel, string> = {
 
 const headingLabel = (level: HeadingLevel) => `Rubrik ${level}`;
 
+const selectedBlockClass =
+  'rounded-sm bg-blue-500/10 outline-2 outline-offset-2 outline-blue-500';
+
 // font-bold would make the text wider than in the textarea and throw the
 // caret off, so bold is drawn with a stroke that keeps the glyph widths.
 // Geist has no italic face, so italic is a synthesized slant of the same
@@ -1200,9 +1602,9 @@ function QuoteWidget({
   return (
     <figure
       onDoubleClick={onEdit}
-      className='group relative rounded-r-md border-l-4 border-zinc-400 bg-zinc-50 py-3 pr-32 pl-4 dark:border-zinc-600 dark:bg-zinc-950'
+      className='group relative rounded-r-md border-l-4 border-zinc-400 bg-zinc-50 py-3 pl-4 pr-32 dark:border-zinc-600 dark:bg-zinc-950'
     >
-      <blockquote className='text-sm whitespace-pre-wrap italic'>
+      <blockquote className='whitespace-pre-wrap text-sm italic'>
         {block.text}
       </blockquote>
       {block.author && (
@@ -1215,7 +1617,7 @@ function QuoteWidget({
           🔗 {block.href}
         </p>
       )}
-      <div className='absolute top-2 right-2 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100'>
+      <div className='absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100'>
         <button type='button' onClick={onEdit} className={toolbarButtonClass}>
           Redigera
         </button>
@@ -1280,7 +1682,7 @@ function ListWidget({
   return (
     <div
       onDoubleClick={onEdit}
-      className='group relative rounded-md bg-zinc-50 py-3 pr-32 pl-4 dark:bg-zinc-950'
+      className='group relative rounded-md bg-zinc-50 py-3 pl-4 pr-32 dark:bg-zinc-950'
     >
       <ul className='flex flex-col gap-1.5'>
         {block.items.map((item, i) => (
@@ -1298,7 +1700,7 @@ function ListWidget({
           </li>
         ))}
       </ul>
-      <div className='absolute top-2 right-2 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100'>
+      <div className='absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100'>
         <button type='button' onClick={onEdit} className={toolbarButtonClass}>
           Redigera
         </button>
@@ -1327,9 +1729,7 @@ type ItemSelection = { key: string; start: number; end: number };
 
 type ItemLinkEdit = LinkRange & { key: string };
 
-const listItemDraft = (
-  item?: Omit<ListItemDraft, 'key'>,
-): ListItemDraft => ({
+const listItemDraft = (item?: Omit<ListItemDraft, 'key'>): ListItemDraft => ({
   key: newBlockId(),
   text: '',
   ...item,
@@ -1401,9 +1801,7 @@ function ListDialog({
     );
   };
 
-  const findLinkTarget = (
-    target?: ItemSelection,
-  ): ItemLinkEdit | undefined => {
+  const findLinkTarget = (target?: ItemSelection): ItemLinkEdit | undefined => {
     const item = items.find((other) => other.key === target?.key);
     if (!allowLinks || !target || !item) {
       return undefined;
@@ -1597,7 +1995,7 @@ function ListDialog({
                         }}
                         // See the body paragraphs for why the text is
                         // transparent.
-                        className={`${paragraphTextClass} relative block w-full resize-none overflow-hidden bg-transparent text-transparent caret-foreground outline-none selection:bg-[color:Highlight] selection:text-[color:HighlightText] placeholder:text-zinc-400`}
+                        className={`${paragraphTextClass} caret-foreground relative block w-full resize-none overflow-hidden bg-transparent text-transparent outline-none selection:bg-[color:Highlight] selection:text-[color:HighlightText] placeholder:text-zinc-400`}
                       />
                     </div>
                   </div>
@@ -1610,9 +2008,7 @@ function ListDialog({
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => setEditingLink(linkTarget)}
                         disabled={!linkTarget}
-                        aria-label={
-                          linkTarget?.href ? 'Redigera länk' : 'Länk'
-                        }
+                        aria-label={linkTarget?.href ? 'Redigera länk' : 'Länk'}
                         title={
                           linkTarget?.href
                             ? `Redigera länk (${linkTarget.href})`
@@ -1848,7 +2244,7 @@ function RatingWidget({
   return (
     <div
       onDoubleClick={onEdit}
-      className='group relative flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 py-3 pr-32 pl-4 dark:border-amber-800 dark:bg-amber-950/40'
+      className='group relative flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 py-3 pl-4 pr-32 dark:border-amber-800 dark:bg-amber-950/40'
     >
       <p className='text-sm font-semibold'>
         {block.title ?? 'Betyg'}
@@ -1864,7 +2260,7 @@ function RatingWidget({
           <RatingLines sign='−' lines={block.cons} />
         </div>
       )}
-      <div className='absolute top-2 right-2 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100'>
+      <div className='absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100'>
         <button type='button' onClick={onEdit} className={toolbarButtonClass}>
           Redigera
         </button>
@@ -2013,7 +2409,7 @@ function ImageWidget({
         className='h-auto max-h-80 w-auto max-w-full self-center rounded'
       />
       {block.caption && (
-        <figcaption className='text-xs whitespace-pre-wrap text-zinc-600 dark:text-zinc-400'>
+        <figcaption className='whitespace-pre-wrap text-xs text-zinc-600 dark:text-zinc-400'>
           {block.caption}
         </figcaption>
       )}
@@ -2022,7 +2418,7 @@ function ImageWidget({
           Alternativtext saknas.
         </p>
       )}
-      <div className='absolute top-2 right-2 flex gap-1 rounded bg-white/90 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 dark:bg-zinc-900/90'>
+      <div className='absolute right-2 top-2 flex gap-1 rounded bg-white/90 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 dark:bg-zinc-900/90'>
         <button type='button' onClick={onEdit} className={toolbarButtonClass}>
           Redigera
         </button>
