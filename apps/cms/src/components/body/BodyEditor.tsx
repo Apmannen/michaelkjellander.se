@@ -1237,7 +1237,9 @@ export function BodyEditor({
 
   return (
     <div className='rounded-md border border-zinc-300 bg-white focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-900'>
-      <div className='flex flex-wrap items-center gap-1 border-b border-zinc-200 px-2 py-1.5 dark:border-zinc-800'>
+      {/* Sticks to the top of the scrolling editor, so the tools stay at hand
+          in a long body. */}
+      <div className='sticky top-0 z-10 flex flex-wrap items-center gap-1 rounded-t-md border-b border-zinc-200 bg-white px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-900'>
         {/* preventDefault on mousedown keeps the text selection visible. */}
         {has('heading') && (
           <>
